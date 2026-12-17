@@ -14,6 +14,7 @@ import { anomalies } from "../../packages/verifier";
 import { request } from "../../packages/protocol";
 import { redact, quote } from "../../packages/core/ssh";
 import { command } from "../../packages/core/adapter";
+import { parseDiscovery, parseEnvDiscovery } from "../../packages/core/discovery";
 const id = randomUUID(),
   serviceId = randomUUID(),
   s = {
@@ -197,4 +198,65 @@ test("passphrase rotation and single-use recovery preserve vault key", () => {
   assert.deepEqual(store.requireKey(), originalKey);
   assert.equal(store.read(serviceId, "production").raw, "KEY=keep-me");
   store.db.close();
+});
+test("discovery infers project group for containers and volumes", () => {
+  const output = [
+    "===CONTAINERS===",
+    JSON.stringify([
+      "/satumoment-postgres",
+      "postgres:16-alpine",
+      "running",
+      "postgres",
+      "/home/ubuntu/satumoment",
+      "/home/ubuntu/satumoment/docker-compose.yml",
+      "satumoment",
+      "POSTGRES_DB=undanginyuk",
+      "POSTGRES_USER=undanginyuk",
+    ]),
+    "===VOLUMES===",
+    "satumoment_minio_data",
+    "windi_windi_db",
+    "===SYSTEMD===",
+    "===DONE===",
+  ].join("\n");
+  const items = parseDiscovery(output);
+  const pg = items.find((i) => i.source === "postgres");
+  const minioVol = items.find((i) => i.target === "satumoment_minio_data");
+  const windiVol = items.find((i) => i.target === "windi_windi_db");
+  assert.equal(pg?.project, "satumoment");
+  assert.equal(pg?.composeDir, "/home/ubuntu/satumoment");
+  assert.equal(minioVol?.project, "satumoment");
+  assert.equal(windiVol?.project, "windi");
+  assert.equal(
+    request.parse({ op: "pruneRuns", serviceId, keep: 3 }).op,
+    "pruneRuns",
+  );
+  assert.throws(() =>
+    request.parse({ op: "pruneRuns", serviceId, keep: 0 }),
+  );
+  assert.equal(request.parse({ op: "deleteRun", id }).op, "deleteRun");
+  const parsedRestore = request.parse({
+    op: "restore",
+    id,
+    targetServiceId: serviceId,
+    confirm: "RESTORE",
+  });
+  assert.equal(parsedRestore.op, "restore");
+  assert.equal(
+    parsedRestore.op === "restore" ? parsedRestore.targetServiceId : undefined,
+    serviceId,
+  );
+  const envs = parseEnvDiscovery(
+    [
+      "===ENVS===",
+      "CTR|satumoment|satumoment-web",
+      "FILE|satumoment|/home/ubuntu/satumoment/.env",
+      "FILE|bad|/home/ubuntu/../etc/passwd",
+      "===DONE===",
+    ].join("\n"),
+  );
+  assert.deepEqual(envs, [
+    { project: "satumoment", path: "/home/ubuntu/satumoment/.env" },
+    { project: "satumoment", container: "satumoment-web" },
+  ]);
 });

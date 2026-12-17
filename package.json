@@ -1,7 +1,7 @@
 {
   "name": "vaultpull",
   "private": true,
-  "version": "0.3.0",
+  "version": "0.8.1",
   "packageManager": "pnpm@11.11.0",
   "main": "dist/main.cjs",
   "scripts": {
@@ -43,6 +43,7 @@
     "appId": "io.vaultpull.desktop",
     "npmRebuild": false,
     "nsis": {
+      "artifactName": "VaultPull-Setup-${version}.exe",
       "deleteAppDataOnUninstall": false,
       "include": "scripts/shortcuts.nsh"
     },

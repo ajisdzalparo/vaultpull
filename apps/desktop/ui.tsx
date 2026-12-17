@@ -6,6 +6,7 @@ import { LocalAccess, Login } from "./components/LocalAccess";
 import {
   Button,
   Input,
+  Select,
   Panel,
   Toolbar,
   StatusMessage,
@@ -19,6 +20,8 @@ import {
   Database,
   ArrowDownToLine,
   KeyRound,
+  FolderKanban,
+  Trash2,
 } from "lucide-react";
 import type { Snapshot, Profile, Service } from "../../packages/protocol";
 import { Env } from "./env";
@@ -37,6 +40,37 @@ const blank = (): Profile => ({
   user: "",
   keyPath: "",
 });
+function formatBytes(n: number) {
+  if (n < 1024) return n + " B";
+  if (n < 1048576) return (n / 1024).toFixed(1) + " KB";
+  if (n < 1073741824) return (n / 1048576).toFixed(1) + " MB";
+  return (n / 1073741824).toFixed(2) + " GB";
+}
+function groupServices(list: Service[]) {
+  const map = new Map<string, Service[]>();
+  for (const s of list) {
+    const k = s.project?.trim() || "";
+    const arr = map.get(k);
+    if (arr) arr.push(s);
+    else map.set(k, [s]);
+  }
+  return [...map.entries()]
+    .sort(([a], [b]) => (!a ? 1 : !b ? -1 : a.localeCompare(b)))
+    .map(([key, services]) => ({
+      key: key || "__ungrouped__",
+      label: key || t("Tanpa grup"),
+      named: !!key,
+      services,
+      anchor:
+        services.find((s) => !!s.envPath) ??
+        services.find(
+          (s) =>
+            !objectStore(s) && s.engine !== "volume" && s.engine !== "folder",
+        ) ??
+        services[0],
+      envPath: services.find((s) => !!s.envPath)?.envPath,
+    }));
+}
 setLocale(localStorage.getItem("locale") === "en" ? "en" : "id");
 function App() {
   const [locale, update] = useState(language);
@@ -65,9 +99,15 @@ function App() {
   const [id, select] = useState(""),
     [profile, edit] = useState<Profile>(),
     [service, configure] = useState<Service>(),
-    [env, show] = useState<Service>();
+    [env, show] = useState<{
+      service: Service;
+      title: string;
+      defaultPath?: string;
+    }>();
   const [restoreId, chooseRun] = useState(""),
-    [confirmation, confirmRestore] = useState("");
+    [restoreTargetId, setRestoreTargetId] = useState(""),
+    [confirmation, confirmRestore] = useState(""),
+    [expandedRuns, setExpandedRuns] = useState<Record<string, boolean>>({});
   const [message, say] = useState(""),
     [busy, wait] = useState(false);
   const active = data.profiles.find((p) => p.id === id) ?? data.profiles[0];
@@ -105,7 +145,7 @@ function App() {
       </>
     );
   const remove = (id: string) => {
-    if (confirm(t("Hapus item ini? Item dengan riwayat akan dipertahankan.")))
+    if (confirm(t("Hapus item ini beserta riwayat backup dan env-nya?")))
       void action(() => call({ op: "remove", id }), t("Dihapus"));
   };
   function nav(next: string) {
@@ -116,6 +156,7 @@ function App() {
     configure(undefined);
     say("");
     chooseRun("");
+    setRestoreTargetId("");
     confirmRestore("");
   }
   function server(id: string) {
@@ -321,22 +362,45 @@ function App() {
                   {!data.services.some((s) => s.profileId === p.id) && (
                     <p>{t("Tambahkan service dari halaman server.")}</p>
                   )}
-                  {data.services
-                    .filter((s) => s.profileId === p.id)
-                    .map((s) => (
-                      <Button
-                        className="run"
-                        key={s.id}
-                        onClick={() => {
-                          if (page === "Sumber") server(p.id);
-                          else show(s);
-                        }}
-                      >
-                        <Database />
-                        {s.name}
-                        <span>{s.engine}</span>
-                      </Button>
-                    ))}
+                  {page === "Env & Secrets"
+                    ? groupServices(
+                        data.services.filter((s) => s.profileId === p.id),
+                      ).map((g) => (
+                        <Button
+                          className="run"
+                          key={g.key}
+                          onClick={() =>
+                            show({
+                              service: g.anchor,
+                              title: g.named ? g.label : p.name,
+                              defaultPath: g.envPath,
+                            })
+                          }
+                        >
+                          <FolderKanban />
+                          {g.label}
+                          <span>
+                            {g.services.length} service
+                          </span>
+                        </Button>
+                      ))
+                    : data.services
+                        .filter((s) => s.profileId === p.id)
+                        .map((s) => (
+                          <Button
+                            className="run"
+                            key={s.id}
+                            onClick={() => server(p.id)}
+                          >
+                            <Database />
+                            {s.name}
+                            <span>
+                              {s.project
+                                ? `${s.project} · ${s.engine}`
+                                : s.engine}
+                            </span>
+                          </Button>
+                        ))}
                 </Panel>
               ))}
               {!data.profiles.length && (
@@ -345,7 +409,12 @@ function App() {
             </>
           ) : service ? (<ServiceEditor key={service.id} initial={service} existing={data.services} busy={busy} action={action} close={()=>configure(undefined)}/>
 ) : env ? (
-            <Env service={env} close={() => show(undefined)} />
+            <Env
+              service={env.service}
+              title={env.title}
+              defaultPath={env.defaultPath}
+              close={() => show(undefined)}
+            />
           ) : !active ? (
             <Panel>
               <Server size={40} />
@@ -404,113 +473,350 @@ function App() {
                   + Service
                 </Button>
               </Toolbar>
-              {data.services
-                .filter((s) => s.profileId === active.id)
-                .map((s) => (
-                  <Panel key={s.id}>
-                    <h2>
-                      <Database />
-                      {s.name}
-                    </h2>
-                    <p>
-                      {s.engine} · {s.target} · {objectStore(s)?t("Konfigurasi saja. Transfer S3 belum tersedia."):s.mode}
-                    </p>
-                    <ScheduleSummary
-                      job={data.schedules.find((j) => j.serviceId === s.id)}
-                    />
-                    <Button
-                      disabled={busy||objectStore(s)}
-                      variant="primary"
-                      onClick={() =>
-                        action(
-                          () => call({ op: "backup", id: s.id }),
-                          t("Backup selesai"),
-                        )
+              {groupServices(
+                data.services.filter((s) => s.profileId === active.id),
+              ).map((group) => {
+                const backupable = group.services.filter(
+                  (s) => !objectStore(s),
+                );
+                return (
+                  <section className="projectGroup" key={group.key}>
+                    <div className="groupHeader">
+                      <h3>
+                        <FolderKanban />
+                        {group.label}
+                        <span>{group.services.length} service</span>
+                      </h3>
+                      <div className="groupActions">
+                        <Button
+                          disabled={busy || !backupable.length}
+                          variant="primary"
+                          onClick={() =>
+                            action(async () => {
+                              for (const item of backupable) {
+                                await call({ op: "backup", id: item.id });
+                              }
+                            }, t("Backup project selesai"))
+                          }
+                        >
+                          <ArrowDownToLine />
+                          {t("Backup Project")}
+                        </Button>
+                        <Button
+                          disabled={busy}
+                          onClick={() =>
+                            show({
+                              service: group.anchor,
+                              title: group.named ? group.label : active.name,
+                              defaultPath: group.envPath,
+                            })
+                          }
+                        >
+                          <KeyRound />
+                          Env & Secrets
+                        </Button>
+                        <Button
+                          disabled={busy}
+                          onClick={() =>
+                            configure({
+                              id: crypto.randomUUID(),
+                              profileId: active.id,
+                              name: "",
+                              project: group.named ? group.label : undefined,
+                              engine: "postgres",
+                              target: "",
+                              mode: "bare",
+                              container: "",
+                              dbUser: "postgres",
+                            })
+                          }
+                        >
+                          + Service
+                        </Button>
+                      </div>
+                    </div>
+                    {group.services.map((s) => {
+                      const serviceRuns = data.runs.filter(
+                        (r) => r.serviceId === s.id,
+                      );
+                      const keepTarget = s.keepLast ?? 3;
+                      let keptCount = 0,
+                        prunableCount = 0;
+                      for (const r of serviceRuns) {
+                        if (r.status === "running") continue;
+                        if (r.status === "success" && keptCount < keepTarget)
+                          keptCount++;
+                        else prunableCount++;
                       }
-                    >
-                      <ArrowDownToLine />
-                      Backup
-                    </Button>
-                    <Button onClick={() => show(s)}>
-                      <KeyRound />
-                      Env & Secrets
-                    </Button>
-                    <Button disabled={objectStore(s)} onClick={() => schedule(s)}>
-                      <CalendarClock />
-                      {t("Atur jadwal")}
-                    </Button>
-                    <Button onClick={() => configure(s)}>Edit</Button>
-                    <Button
-                      onClick={() =>
-                        configure({
-                          ...s,
-                          id: crypto.randomUUID(),
-                          name: s.name + " copy",
-                        })
-                      }
-                    >
-                      {t("Duplikat")}
-                    </Button>
-                    <Button variant="danger" onClick={() => remove(s.id)}>
-                      {t("Hapus")}
-                    </Button>
-                    {data.runs
-                      .filter((r) => r.serviceId === s.id)
-                      .map((r) => (
-                        <Toolbar key={r.id}>
-                          <code>
-                            {r.created} UTC ·{" "}
-                            {t(
-                              (
-                                {
-                                  success: "Berhasil",
-                                  failed: "Gagal",
-                                  running: "Berjalan",
-                                } as Record<string, string>
-                              )[r.status] ?? r.status,
-                            )}{" "}
-                            · {r.size} B
-                          </code>
-                          {restoreId === r.id && (
-                            <Input
-                              placeholder={t(
-                                "Ketik RESTORE untuk menimpa target",
-                              )}
-                              value={confirmation}
-                              onChange={(e) => confirmRestore(e.target.value)}
-                            />
+                      const showAll = !!expandedRuns[s.id];
+                      const visibleRuns = showAll
+                        ? serviceRuns
+                        : serviceRuns.slice(0, 3);
+                      return (
+                        <Panel key={s.id}>
+                          <h2>
+                            <Database />
+                            {s.name}
+                          </h2>
+                          <p>
+                            {s.engine} · {s.target} ·{" "}
+                            {objectStore(s)
+                              ? t("Konfigurasi saja. Transfer S3 belum tersedia.")
+                              : s.mode}
+                            {s.keepLast
+                              ? ` · ${t("Auto-bersihkan")}: ${s.keepLast}`
+                              : ""}
+                          </p>
+                          <ScheduleSummary
+                            job={data.schedules.find(
+                              (j) => j.serviceId === s.id,
+                            )}
+                          />
+                          <Button
+                            disabled={busy || objectStore(s)}
+                            variant="primary"
+                            onClick={() =>
+                              action(
+                                () => call({ op: "backup", id: s.id }),
+                                t("Backup selesai"),
+                              )
+                            }
+                          >
+                            <ArrowDownToLine />
+                            Backup
+                          </Button>
+                          <Button
+                            disabled={objectStore(s)}
+                            onClick={() => schedule(s)}
+                          >
+                            <CalendarClock />
+                            {t("Atur jadwal")}
+                          </Button>
+                          <Button onClick={() => configure(s)}>Edit</Button>
+                          <Button
+                            onClick={() =>
+                              configure({
+                                ...s,
+                                id: crypto.randomUUID(),
+                                name: s.name + " copy",
+                              })
+                            }
+                          >
+                            {t("Duplikat")}
+                          </Button>
+                          <Button variant="danger" onClick={() => remove(s.id)}>
+                            {t("Hapus")}
+                          </Button>
+                          {serviceRuns.length > 0 && (
+                            <div className="runsSection">
+                              <div className="runsHeader">
+                                <small>
+                                  {t("Riwayat")} ({serviceRuns.length})
+                                </small>
+                                <div className="runsActions">
+                                  {prunableCount > 0 && (
+                                    <Button
+                                      disabled={busy}
+                                      onClick={() => {
+                                        if (
+                                          confirm(
+                                            `${t("Hapus arsip backup lama")} (${prunableCount}) ${t("dan sisakan")} ${keepTarget} ${t("terakhir")}?`,
+                                          )
+                                        )
+                                          void action(
+                                            () =>
+                                              call({
+                                                op: "pruneRuns",
+                                                serviceId: s.id,
+                                                keep: keepTarget,
+                                              }),
+                                            t("Arsip lama dibersihkan"),
+                                          );
+                                      }}
+                                    >
+                                      <Trash2 />
+                                      {t("Bersihkan")} ({t("sisakan")}{" "}
+                                      {keepTarget})
+                                    </Button>
+                                  )}
+                                  {serviceRuns.length > 3 && (
+                                    <Button
+                                      onClick={() =>
+                                        setExpandedRuns((prev) => ({
+                                          ...prev,
+                                          [s.id]: !prev[s.id],
+                                        }))
+                                      }
+                                    >
+                                      {showAll
+                                        ? t("Tampilkan 3 terbaru")
+                                        : `${t("Lihat semua")} (${serviceRuns.length})`}
+                                    </Button>
+                                  )}
+                                </div>
+                              </div>
+                              {visibleRuns.map((r) => {
+                                const restoreTargets = data.services.filter(
+                                  (cand) =>
+                                    cand.engine === s.engine &&
+                                    !objectStore(cand),
+                                );
+                                return (
+                                  <div className="runItem" key={r.id}>
+                                    <Toolbar>
+                                      <code>
+                                        {r.created} UTC ·{" "}
+                                        {t(
+                                          (
+                                            {
+                                              success: "Berhasil",
+                                              failed: "Gagal",
+                                              running: "Berjalan",
+                                            } as Record<string, string>
+                                          )[r.status] ?? r.status,
+                                        )}{" "}
+                                        · {formatBytes(r.size)}
+                                      </code>
+                                      <div className="runBtns">
+                                        {r.status === "success" && (
+                                          <Button
+                                            disabled={busy}
+                                            onClick={() => {
+                                              if (restoreId === r.id) {
+                                                chooseRun("");
+                                                setRestoreTargetId("");
+                                                confirmRestore("");
+                                              } else {
+                                                chooseRun(r.id);
+                                                setRestoreTargetId(s.id);
+                                                confirmRestore("");
+                                              }
+                                            }}
+                                          >
+                                            {restoreId === r.id
+                                              ? t("Tutup")
+                                              : "Restore"}
+                                          </Button>
+                                        )}
+                                        {r.status !== "running" && (
+                                          <Button
+                                            disabled={busy}
+                                            variant="danger"
+                                            title={t("Hapus arsip backup ini")}
+                                            onClick={() => {
+                                              if (
+                                                confirm(
+                                                  t(
+                                                    "Hapus arsip backup ini dari disk?",
+                                                  ),
+                                                )
+                                              )
+                                                void action(
+                                                  () =>
+                                                    call({
+                                                      op: "deleteRun",
+                                                      id: r.id,
+                                                    }),
+                                                  t("Arsip dihapus"),
+                                                );
+                                            }}
+                                          >
+                                            <Trash2 />
+                                          </Button>
+                                        )}
+                                      </div>
+                                    </Toolbar>
+                                    {restoreId === r.id && (
+                                      <div className="restoreBox">
+                                        <small>
+                                          {t("Target server & service tujuan")}
+                                        </small>
+                                        <Select
+                                          value={restoreTargetId || s.id}
+                                          onChange={(e) =>
+                                            setRestoreTargetId(e.target.value)
+                                          }
+                                        >
+                                          {restoreTargets.map((cand) => {
+                                            const prof = data.profiles.find(
+                                              (p) => p.id === cand.profileId,
+                                            );
+                                            return (
+                                              <option
+                                                key={cand.id}
+                                                value={cand.id}
+                                              >
+                                                {prof?.name ?? "?"} /{" "}
+                                                {cand.project
+                                                  ? cand.project + " / "
+                                                  : ""}
+                                                {cand.name}
+                                                {cand.id === s.id
+                                                  ? ` (${t("Server asal")})`
+                                                  : ""}
+                                              </option>
+                                            );
+                                          })}
+                                        </Select>
+                                        <div className="restoreConfirm">
+                                          <Input
+                                            placeholder={t(
+                                              "Ketik RESTORE untuk menimpa target",
+                                            )}
+                                            value={confirmation}
+                                            onChange={(e) =>
+                                              confirmRestore(e.target.value)
+                                            }
+                                          />
+                                          <Button
+                                            variant="primary"
+                                            disabled={
+                                              busy ||
+                                              confirmation !== "RESTORE"
+                                            }
+                                            onClick={() => {
+                                              const targetServiceId =
+                                                restoreTargetId || s.id;
+                                              chooseRun("");
+                                              setRestoreTargetId("");
+                                              confirmRestore("");
+                                              void action(
+                                                () =>
+                                                  call({
+                                                    op: "restore",
+                                                    id: r.id,
+                                                    targetServiceId,
+                                                    confirm: "RESTORE",
+                                                  }),
+                                                t("Proses restore berakhir"),
+                                              );
+                                            }}
+                                          >
+                                            {t("Jalankan Restore")}
+                                          </Button>
+                                          <Button
+                                            onClick={() => {
+                                              chooseRun("");
+                                              setRestoreTargetId("");
+                                              confirmRestore("");
+                                            }}
+                                          >
+                                            {t("Batal")}
+                                          </Button>
+                                        </div>
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
                           )}
-                          {r.status === "success" && (
-                            <Button
-                              disabled={busy}
-                              onClick={() => {
-                                if (restoreId !== r.id) {
-                                  chooseRun(r.id);
-                                  confirmRestore("");
-                                  return;
-                                }
-                                if (confirmation === "RESTORE") {
-                                  chooseRun("");
-                                  confirmRestore("");
-                                  void action(
-                                    () =>
-                                      call({
-                                        op: "restore",
-                                        id: r.id,
-                                        confirm: "RESTORE",
-                                      }),
-                                    t("Proses restore berakhir"),
-                                  );
-                                }
-                              }}
-                            >
-                              Restore
-                            </Button>
-                          )}
-                        </Toolbar>
-                      ))}
-                  </Panel>
-                ))}
+                        </Panel>
+                      );
+                    })}
+                  </section>
+                );
+              })}
             </>
           )}
         </main>

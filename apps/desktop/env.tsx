@@ -10,15 +10,25 @@ import {
 } from "./components/base";
 import { t } from "./i18n";
 import { useState, useEffect } from "react";
-import type { Service, Revision, Request } from "../../packages/protocol";
+import type {
+  Service,
+  Revision,
+  Request,
+  DiscoveredEnv,
+} from "../../packages/protocol";
+import { ScanSearch } from "lucide-react";
 import { diff, format, parse, validate } from "../../packages/core/env";
 import { call } from "./client";
 type Stage = Extract<Request, { op: "read" }>["stage"];
 export function Env({
   service,
+  title,
+  defaultPath,
   close,
 }: {
   service: Service;
+  title?: string;
+  defaultPath?: string;
   close: () => void;
 }) {
   const [stage, change] = useState<Stage>("local");
@@ -26,18 +36,34 @@ export function Env({
     <>
       <Toolbar>
         <Button onClick={close}>← Service</Button>
-        <h2>{service.name} / Env & Secrets</h2>
+        <h2>{title || service.name} / Env & Secrets</h2>
       </Toolbar>
       <Select value={stage} onChange={(e) => change(e.target.value as Stage)}>
         {["local", "staging", "production"].map((x) => (
           <option key={x}>{x}</option>
         ))}
       </Select>
-      <Editor key={stage} stage={stage} service={service} />
+      <Editor
+        key={stage}
+        stage={stage}
+        service={service}
+        projectHint={title || service.project}
+        defaultPath={defaultPath}
+      />
     </>
   );
 }
-function Editor({ service, stage }: { service: Service; stage: Stage }) {
+function Editor({
+  service,
+  stage,
+  projectHint,
+  defaultPath,
+}: {
+  service: Service;
+  stage: Stage;
+  projectHint?: string;
+  defaultPath?: string;
+}) {
   const ctx = { serviceId: service.id, stage };
   const [rev, set] = useState<Revision>(),
     [raw, write] = useState(""),
@@ -47,8 +73,12 @@ function Editor({ service, stage }: { service: Service; stage: Stage }) {
     [query, search] = useState(""),
     [msg, say] = useState(""),
     [busy, wait] = useState(false);
-  const [path, target] = useState("/srv/app/.env"),
+  const [path, target] = useState(
+      defaultPath || service.envPath || "/srv/app/.env",
+    ),
     [container, docker] = useState(service.container),
+    [detected, setDetected] = useState<DiscoveredEnv[]>(),
+    [scanning, setScanning] = useState(false),
     [preview, inspect] = useState<{
       raw: string;
       expected: string;
@@ -87,6 +117,34 @@ function Editor({ service, stage }: { service: Service; stage: Stage }) {
       load(await call({ op: "read", serviceId: service.id, stage })),
     );
   }, [service.id, stage]);
+  async function scanServer(silent = false) {
+    setScanning(true);
+    try {
+      const items = await call<DiscoveredEnv[]>({
+        op: "discoverEnv",
+        id: service.profileId,
+      });
+      const hint = (projectHint || "").toLowerCase();
+      const score = (x: DiscoveredEnv) =>
+        hint &&
+        (x.project?.toLowerCase() === hint ||
+          x.path?.toLowerCase().includes("/" + hint + "/") ||
+          x.container?.toLowerCase().startsWith(hint))
+          ? 1
+          : 0;
+      const sorted = [...items].sort((a, b) => score(b) - score(a));
+      setDetected(sorted);
+      const bestFile = sorted.find((x) => x.path)?.path;
+      if (bestFile) target((prev) => (prev === "/srv/app/.env" ? bestFile : prev));
+    } catch (e) {
+      if (!silent) say((e as Error).message);
+    } finally {
+      setScanning(false);
+    }
+  }
+  useEffect(() => {
+    void scanServer(true);
+  }, [service.profileId]);
   useEffect(() => {
     const hide = () => show("");
     const t = setTimeout(hide, 30000);
@@ -121,16 +179,23 @@ function Editor({ service, stage }: { service: Service; stage: Stage }) {
     load(await call({ op: "save", ...ctx, base, raw: text, note, example }));
     say(t("Revisi tersimpan"));
   }
-  async function pull(container?: string) {
+  async function pull(container?: string, customPath?: string) {
+    const usePath = customPath ?? path;
     const result = await call<{ raw: string; expected: string }>({
       op: "pull",
       ...ctx,
-      path,
+      path: usePath,
       container,
     });
     diff(rev!.raw, result.raw);
     inspect({ ...result, source: container || "" });
     type("");
+    return result;
+  }
+  async function pullAndSave(customPath: string) {
+    target(customPath);
+    const result = await pull(undefined, customPath);
+    await save(result.raw);
   }
   async function download(kind: string) {
     if (
@@ -250,7 +315,49 @@ function Editor({ service, stage }: { service: Service; stage: Stage }) {
           </Button>
         </Panel>
         <Panel>
-          <h2>{t("Sinkronisasi SSH")}</h2>
+          <Toolbar>
+            <h2>{t("Sinkronisasi SSH")}</h2>
+            <Button
+              disabled={busy || scanning}
+              onClick={() => void scanServer(false)}
+            >
+              <ScanSearch />
+              {scanning ? t("Memindai…") : t("Pindai .env dari Server")}
+            </Button>
+          </Toolbar>
+          {detected && detected.some((d) => d.path) && (
+            <div className="envDetected">
+              <small>{t("File .env terdeteksi di server:")}</small>
+              {detected
+                .filter((d) => d.path)
+                .map((d) => (
+                  <div className="envItem" key={d.path}>
+                    <div>
+                      {d.project && <span>{d.project}</span>}{" "}
+                      <code>{d.path}</code>
+                    </div>
+                    <div className="envItemActions">
+                      <Button
+                        disabled={busy || dirty}
+                        variant="primary"
+                        onClick={() => run(() => pullAndSave(d.path!))}
+                      >
+                        {t("Tarik & Simpan")}
+                      </Button>
+                      <Button
+                        disabled={busy}
+                        onClick={() => {
+                          target(d.path!);
+                          void run(() => pull(undefined, d.path!));
+                        }}
+                      >
+                        Preview
+                      </Button>
+                    </div>
+                  </div>
+                ))}
+            </div>
+          )}
           <Input
             value={path}
             onChange={(e) => {
@@ -263,6 +370,7 @@ function Editor({ service, stage }: { service: Service; stage: Stage }) {
           </Button>
           <div className="row">
             <Input
+              list="env-containers"
               value={container}
               placeholder={t("Nama container")}
               onChange={(e) => {
@@ -270,6 +378,15 @@ function Editor({ service, stage }: { service: Service; stage: Stage }) {
                 inspect(undefined);
               }}
             />
+            {detected && detected.some((d) => d.container) && (
+              <datalist id="env-containers">
+                {detected
+                  .filter((d) => d.container)
+                  .map((d) => (
+                    <option key={d.container} value={d.container} />
+                  ))}
+              </datalist>
+            )}
             <Button
               disabled={!container}
               onClick={() => run(() => pull(container))}

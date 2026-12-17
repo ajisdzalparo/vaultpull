@@ -8,14 +8,17 @@ import "./service.css"
 export const objectStore=(s:Service)=>s.engine==="minio"||s.engine==="s3"
 const db=(s:Service)=>!objectStore(s)&&s.engine!=="folder"&&s.engine!=="volume"
 function draft(p:Service,source:Service["engine"]):Service{
-return {id:p.id,profileId:p.profileId,engine:source,name:p.name,mode:source==="volume"?"docker":"bare",target:"",container:"",dbUser:source==="postgres"?"postgres":source==="mysql"||source==="mariadb"?"root":"",...(source==="minio"?{endpoint:"http://127.0.0.1:9000",tunnel:true}:{})}
+return {id:p.id,profileId:p.profileId,engine:source,name:p.name,project:p.project,envPath:p.envPath,keepLast:p.keepLast,mode:source==="volume"?"docker":"bare",target:"",container:"",dbUser:source==="postgres"?"postgres":source==="mysql"||source==="mariadb"?"root":"",...(source==="minio"?{endpoint:"http://127.0.0.1:9000",tunnel:true}:{})}
 }
 export function fromScan(p:Service,item:DiscoveredService):Service{
-return {...draft(p,item.source),name:item.suggestedName,target:item.target,mode:item.deployment==="bare-metal"?"bare":item.deployment,container:item.containerOrService,dbUser:item.dbUser??""}
+const rawEnv=item.composeDir?item.composeDir.replace(/\/+$/,"")+"/.env":undefined
+const envPath=rawEnv&&/^\/[\w./ -]+$/.test(rawEnv)&&!rawEnv.split("/").includes("..")?rawEnv:undefined
+return {...draft(p,item.source),name:item.suggestedName,project:item.project,envPath,target:item.target,mode:item.deployment==="bare-metal"?"bare":item.deployment,container:item.containerOrService,dbUser:item.dbUser??""}
 }
 export function ServiceEditor({initial,existing,busy,action,close}:{initial:Service,existing:Service[],busy:boolean,action:(fn:()=>Promise<unknown>,success?:string)=>Promise<void>,close:()=>void}){
 const [s,edit]=useState(initial),[items,results]=useState<DiscoveredService[]>(),[scanning,scan]=useState(false),[selected,choose]=useState<number[]>([]),[error,say]=useState("")
 const old=existing.find(v=>v.id===initial.id)
+const projects=[...new Set(existing.filter(v=>v.profileId===s.profileId).map(v=>v.project?.trim()).filter((v):v is string=>!!v))]
 const newKeys=old?.endpoint!==s.endpoint||old?.tunnel!==s.tunnel||!old
 const valid=service.safeParse(s).success
 function duplicate(v:Service){return existing.some(x=>x.profileId===v.profileId&&x.engine===v.engine&&x.target===v.target&&x.mode===v.mode&&x.container===v.container)}
@@ -44,12 +47,14 @@ const v=fromScan(initial,item),saved=duplicate(v),ready=!saved&&service.safePars
 return <div className="candidate" key={i}>
 <Input aria-label={item.suggestedName} type="checkbox" disabled={!ready||busy} checked={selected.includes(i)} onChange={()=>choose(selected.includes(i)?selected.filter(x=>x!==i):[...selected,i])}/>
 <div><span>{item.source}</span> <b>{item.containerOrService||item.target||item.suggestedName}</b>
-<small>{[item.deployment,item.target&&db(v)?"DB "+item.target:"",item.dbUser,item.status,saved?t("Sudah ada"):!ready?t("Lengkapi manual"):""].filter(Boolean).join(" · ")}</small></div>
+<small>{[item.project?t("Project")+" "+item.project:"",item.deployment,item.target&&db(v)?"DB "+item.target:"",item.dbUser,item.status,saved?t("Sudah ada"):!ready?t("Lengkapi manual"):""].filter(Boolean).join(" · ")}</small></div>
 <Button disabled={busy} onClick={()=>{edit(v);results(undefined);choose([]);say("")}}>{t("Isi Form")}</Button></div>})}
 {!!items.length&&<Button disabled={!selected.length||busy||selected.length>500} onClick={bulk}>{t("Tambahkan Terpilih")} ({selected.length})</Button>}</div>}
 <div className="pair">
 <Field>{t("Nama service")}<Input required maxLength={100} value={s.name} onChange={e=>edit({...s,name:e.target.value})}/></Field>
 <Field>{t("Sumber")}<Select value={s.engine} disabled={!!old} onChange={e=>{edit(draft(s,e.target.value as Service["engine"]));say("")}}>{engine.options.map(k=><option key={k}>{k}</option>)}</Select></Field></div>
+<Field>{t("Project / Grup (opsional)")}<Input list="project-groups" maxLength={100} placeholder="satumoment" value={s.project??""} onChange={e=>edit({...s,project:e.target.value||undefined})}/></Field>
+{!!projects.length&&<datalist id="project-groups">{projects.map(p=><option key={p} value={p}/>)}</datalist>}
 {objectStore(s)&&<Field>Endpoint<Input type="url" required value={s.endpoint??""} placeholder="https://s3.amazonaws.com" onChange={e=>edit({...s,endpoint:e.target.value})}/></Field>}
 <Field>{objectStore(s)?"Bucket":s.engine==="volume"?t("Nama Docker Volume"):s.engine==="folder"?t("Path Folder Absolut di VPS"):t("Nama Database")}
 <Input required placeholder={s.engine==="folder"?"/home/ubuntu/projects/titikharu":""} value={s.target} onChange={e=>edit({...s,target:e.target.value})}/></Field>
@@ -61,6 +66,7 @@ return <div className="candidate" key={i}>
 <PasswordField label="Access Key" name="accessKey" required={newKeys}/><PasswordField label="Secret Key" name="secretKey" required={newKeys}/>
 <Field className="tunnel"><Input type="checkbox" checked={s.tunnel??false} onChange={e=>edit({...s,tunnel:e.target.checked})}/>{language==="en"?"Use SSH tunnel":"Gunakan SSH Tunnel"} · 127.0.0.1:9000</Field>
 <p>{t("Konfigurasi saja. Transfer S3 belum tersedia.")}</p></div>}
+{!objectStore(s)&&<Field>{t("Auto-bersihkan arsip lama")}<Select value={s.keepLast?String(s.keepLast):""} onChange={e=>edit({...s,keepLast:e.target.value?Number(e.target.value):undefined})}><option value="">{t("Nonaktif (simpan semua)")}</option><option value="3">{t("Sisakan 3 backup terakhir")}</option><option value="5">{t("Sisakan 5 backup terakhir")}</option><option value="10">{t("Sisakan 10 backup terakhir")}</option><option value="30">{t("Sisakan 30 backup terakhir")}</option></Select></Field>}
 <footer><Button onClick={close}>{t("Batal")}</Button><Button type="submit" variant="primary" disabled={busy||scanning||!valid}>{t("Simpan")}</Button></footer>
 </FormPanel>
 }

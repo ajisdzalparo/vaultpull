@@ -1,4 +1,4 @@
-import {discover} from "../../packages/core/discovery";import {id as serverId} from "../../packages/protocol";
+import {discover,discoverEnv} from "../../packages/core/discovery";import {id as serverId} from "../../packages/protocol";
 import { confirmHost } from "./host-check";
 import { language, setLocale, t } from "./i18n";
 import {
@@ -13,6 +13,7 @@ import {
 } from "electron";
 import { join, dirname } from "node:path";
 import { existsSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { spawn } from "node:child_process";
 import {execFile} from "node:child_process"
 import {promisify} from "node:util"
@@ -87,6 +88,41 @@ let store: Store,
   quitting = false;
 const busy = new Set<string>();
 const getDir = () => app.getPath("userData");
+async function deleteRuns(ids: string[]) {
+  if (!ids.length) return 0;
+  store.db.transaction(() => {
+    const delDrill = store.db.prepare(
+      "DELETE FROM verification_drills WHERE backup_run_id=?",
+    );
+    const delRun = store.db.prepare("DELETE FROM backup_runs WHERE id=?");
+    for (const id of ids) {
+      delDrill.run(id);
+      delRun.run(id);
+    }
+  })();
+  await Promise.all(
+    ids.map((id) => rm(join(getDir(), id + ".enc"), { force: true })),
+  );
+  return ids.length;
+}
+async function pruneServiceRuns(serviceId: string, keep: number) {
+  const rows = store.db
+    .prepare(
+      "SELECT id,status FROM backup_runs WHERE serviceId=? ORDER BY rowid DESC",
+    )
+    .all(serviceId) as { id: string; status: string }[];
+  let kept = 0;
+  const stale: string[] = [];
+  for (const row of rows) {
+    if (row.status === "running") continue;
+    if (row.status === "success" && kept < keep) {
+      kept++;
+      continue;
+    }
+    stale.push(row.id);
+  }
+  return deleteRuns(stale);
+}
 let verifying=false
 async function hello(locked:boolean){
  if(verifying||process.platform!=="win32"||!win.isVisible()||!win.isFocused())throw Error("Windows Hello tidak tersedia")
@@ -245,12 +281,70 @@ async function handle(r: Request|{op:"discover";id:string}, scheduled = false) {
     case "addDiscovered":store.addDiscovered(r.profileId,r.services);return;case "service":
       store.service(r.service,r.credentials);
       return;
-    case "remove":
+    case "deleteRun": {
+      const target = store.list().runs.find((x) => x.id === r.id);
+      if (!target || target.status === "running")
+        throw Error("Profil tidak tersedia atau sibuk");
+      const svc = store.list().services.find((s) => s.id === target.serviceId);
+      if (svc && busy.has(svc.profileId))
+        throw Error("Profil tidak tersedia atau sibuk");
+      await deleteRuns([r.id]);
+      return;
+    }
+    case "pruneRuns": {
+      const svc = store.list().services.find((s) => s.id === r.serviceId);
+      if (!svc || busy.has(svc.profileId))
+        throw Error("Profil tidak tersedia atau sibuk");
+      return { removed: await pruneServiceRuns(r.serviceId, r.keep) };
+    }
+    case "remove": {
+      const { services } = store.list();
+      const targetSvc = services.find((s) => s.id === r.id);
+      const profileId = targetSvc ? targetSvc.profileId : r.id;
+      if (busy.has(profileId))
+        throw Error("Profil tidak tersedia atau sibuk");
+      const serviceIds = targetSvc
+        ? [targetSvc.id]
+        : services.filter((s) => s.profileId === r.id).map((s) => s.id);
+      const runIds: string[] = [];
       db.transaction(() => {
-        db.prepare("DELETE FROM services WHERE id=?").run(r.id);
+        const findRuns = db.prepare(
+          "SELECT id FROM backup_runs WHERE serviceId=?",
+        );
+        const delDrill = db.prepare(
+          "DELETE FROM verification_drills WHERE backup_run_id=?",
+        );
+        const delRuns = db.prepare("DELETE FROM backup_runs WHERE serviceId=?");
+        const delEnvRev = db.prepare(
+          "DELETE FROM env_revisions WHERE service_id=?",
+        );
+        const delEnvEvt = db.prepare(
+          "DELETE FROM env_events WHERE service_id=?",
+        );
+        const delSched = db.prepare("DELETE FROM schedules WHERE serviceId=?");
+        const delCred = db.prepare(
+          "DELETE FROM object_credentials WHERE serviceId=?",
+        );
+        const delSvc = db.prepare("DELETE FROM services WHERE id=?");
+        for (const sid of serviceIds) {
+          for (const row of findRuns.all(sid) as { id: string }[]) {
+            runIds.push(row.id);
+            delDrill.run(row.id);
+          }
+          delRuns.run(sid);
+          delEnvRev.run(sid);
+          delEnvEvt.run(sid);
+          delSched.run(sid);
+          delCred.run(sid);
+          delSvc.run(sid);
+        }
         db.prepare("DELETE FROM profiles WHERE id=?").run(r.id);
       })();
+      await Promise.all(
+        runIds.map((rid) => rm(join(getDir(), rid + ".enc"), { force: true })),
+      );
       return;
+    }
     case "read":
       return store.read(r.serviceId, r.stage, r.version);
     case "save":
@@ -270,11 +364,31 @@ async function handle(r: Request|{op:"discover";id:string}, scheduled = false) {
     r.op === "restore"
       ? runs.find((x) => x.id === r.id && x.status === "success")
       : undefined;
+  const sourceService = run
+    ? services.find((x) => x.id === run.serviceId)
+    : undefined;
   const service = services.find(
-    (x) => x.id === ("serviceId" in r ? r.serviceId : (run?.serviceId ?? r.id)),
+    (x) =>
+      x.id ===
+      ("serviceId" in r
+        ? r.serviceId
+        : r.op === "restore"
+          ? (r.targetServiceId ?? run?.serviceId)
+          : r.id),
   );
+  if (
+    r.op === "restore" &&
+    sourceService &&
+    service &&
+    sourceService.engine !== service.engine
+  )
+    throw Error("Engine service tujuan harus sama");
   const p = profiles.find(
-    (x) => x.id === (r.op === "probe"||r.op==="discover" ? r.id : service?.profileId),
+    (x) =>
+      x.id ===
+      (r.op === "probe" || r.op === "discover" || r.op === "discoverEnv"
+        ? r.id
+        : service?.profileId),
   );
   if (!p || busy.has(p.id)) throw Error("Profil tidak tersedia atau sibuk");
   busy.add(p.id);
@@ -317,14 +431,21 @@ async function handle(r: Request|{op:"discover";id:string}, scheduled = false) {
       }
     }
     if(r.op==="discover"){const c=await connect(p,password,pin!);try{const items=await discover(c);if(key!==store.key)throw Error();return items}finally{c.end()}}
+    if(r.op==="discoverEnv"){const c=await connect(p,password,pin!);try{const items=await discoverEnv(c);if(key!==store.key)throw Error();return items}finally{c.end()}}
 if (!service) throw Error("Service tidak ada");
     if (r.op === "backup" || r.op === "restore") {
       if (
         r.op === "restore" &&
         (!run ||
+          service.engine === "s3" ||
+          service.engine === "minio" ||
           !(await confirm(
             (language === "en" ? "Overwrite data on " : "Timpa data di ") +
+              p.name +
+              " (" +
               p.host +
+              ") · " +
+              service.name +
               "?\n" +
               command(service, true),
           )))
@@ -362,10 +483,14 @@ if (!service) throw Error("Service tidak ada");
               .on("exit", () => reject(Error()));
           },
         );
-        if (!run)
+        if (!run) {
           db.prepare(
             "UPDATE backup_runs SET status='success',size=?,hash=? WHERE id=?",
           ).run(result.size, result.hash, id);
+          if (service.keepLast) {
+            await pruneServiceRuns(service.id, service.keepLast);
+          }
+        }
         return;
       } catch (e) {
         if (!run)
@@ -512,7 +637,7 @@ return {error:["Fingerprint SSH berubah","Jalankan Test SSH terlebih dahulu","Pr
         const message = error instanceof Error ? error.message : "";
         return {
           error:
-            /^(Service duplikat|Lengkapi kredensial storage|Kredensial|Nama Keychain|Keychain masih|Private key|Format atau kutip|Key wajib|Key ganda|Versi berubah|Fingerprint SSH berubah|Jalankan Test SSH|Profil tidak tersedia|Penyimpanan OS|Windows Hello|Passphrase baru)/.test(
+            /^(Service duplikat|Lengkapi kredensial storage|Kredensial|Nama Keychain|Keychain masih|Private key|Format atau kutip|Key wajib|Key ganda|Versi berubah|Fingerprint SSH berubah|Jalankan Test SSH|Profil tidak tersedia|Penyimpanan OS|Windows Hello|Passphrase baru|Engine service tujuan)/.test(
               message,
             )
               ? message
@@ -541,7 +666,7 @@ return {error:["Fingerprint SSH berubah","Jalankan Test SSH terlebih dahulu","Pr
         .crop({ x: 448, y: 280, width: 1152, height: 1152 })
         .resize({ width: 24, height: 24 }),
     );
-    tray.setToolTip("VaultPull");
+    tray.setToolTip("VaultPull v" + app.getVersion());
     store.schedules.recover();
     const timer = setInterval(checkSchedules, 5000);
     app.once("before-quit", () => clearInterval(timer));

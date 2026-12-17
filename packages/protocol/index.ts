@@ -20,8 +20,13 @@ export const profile = z.object({
 });
 export const engine=z.enum(["postgres","mysql","mariadb","mongodb","folder","volume","minio","s3"])
 export type DiscoveredSource=Exclude<z.infer<typeof engine>,"s3">
+export interface DiscoveredEnv {
+  project?: string;
+  path?: string;
+  container?: string;
+}
 export interface DiscoveredService {
- suggestedName:string;source:DiscoveredSource;target:string;deployment:"docker"|"compose"|"bare-metal";containerOrService:string;
+ suggestedName:string;project?:string;source:DiscoveredSource;target:string;deployment:"docker"|"compose"|"bare-metal";containerOrService:string;
  composeDir?:string;composeFile?:string;dbUser?:string;image?:string;status?:string
 }
 export const storageCredentials=z.object({accessKey:z.string().min(1).max(4096),secretKey:z.string().min(1).max(4096)})
@@ -29,13 +34,16 @@ export const service = z.object({
   id,
   profileId: id,
   name,
+  project: z.string().trim().max(100).optional(),
+  envPath: path.optional(),
   engine,
   target: name,
   mode: z.enum(["bare", "docker", "compose"]),
   container: z.string(),
   dbUser: token.or(z.literal("")),
-  endpoint:z.string().max(2048).optional(),
-  tunnel:z.boolean().optional(),
+  endpoint: z.string().max(2048).optional(),
+  tunnel: z.boolean().optional(),
+  keepLast: z.int().min(1).max(100).optional(),
 }).refine(s=>{
  if(s.engine==="s3"||s.engine==="minio"){
  try{const u=new URL(s.endpoint??"");return ["https:","http:"].includes(u.protocol)&&!u.username&&!u.password&&!u.search&&!u.hash&&u.pathname==="/"&&/^[\w.-]+$/.test(s.target)}catch{return false}
@@ -126,6 +134,7 @@ export const request = z.discriminatedUnion("op", [
   z.object({op:z.literal("addDiscovered"),profileId:id,services:z.array(service).min(1).max(500)}),
   z.object({ op: z.literal("remove"), id }),
   z.object({ op: z.literal("probe"), id }),
+  z.object({ op: z.literal("discoverEnv"), id }),
   z.object({
     op: z.literal("read"),
     ...context,
@@ -157,7 +166,18 @@ export const request = z.discriminatedUnion("op", [
     confirm: z.literal("PUSH"),
   }),
   z.object({ op: z.literal("backup"), id }),
-  z.object({ op: z.literal("restore"), id, confirm: z.literal("RESTORE") }),
+  z.object({
+    op: z.literal("restore"),
+    id,
+    targetServiceId: id.optional(),
+    confirm: z.literal("RESTORE"),
+  }),
+  z.object({ op: z.literal("deleteRun"), id }),
+  z.object({
+    op: z.literal("pruneRuns"),
+    serviceId: id,
+    keep: z.int().min(1).max(100),
+  }),
   z.object({
     op: z.literal("export"),
     raw: secret,

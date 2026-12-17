@@ -56,8 +56,8 @@ const en: Record<string, string> = {"Pemindaian gagal. Periksa koneksi SSH dan i
   "Buat passphrase minimal 12 karakter dan simpan salinannya di tempat aman.":
     "Create a passphrase of at least 12 characters and keep a copy in a safe place.",
   "Buka vault": "Unlock vault",
-  "Hapus item ini? Item dengan riwayat akan dipertahankan.":
-    "Delete this item? Items with history will be retained.",
+  "Hapus item ini beserta riwayat backup dan env-nya?":
+    "Delete this item along with its backup and env history?",
   Dihapus: "Deleted",
   "Tambah server": "Add server",
   "Profil VPS": "VPS profile",
@@ -222,6 +222,36 @@ const en: Record<string, string> = {"Pemindaian gagal. Periksa koneksi SSH dan i
   "Windows Hello tidak tersedia atau dibatalkan":
     "Windows Hello is unavailable or cancelled",
   "Passphrase baru harus berbeda": "New passphrase must be different",
+  "Tanpa grup": "Ungrouped",
+  "Project / Grup (opsional)": "Project / Group (optional)",
+  "Backup Project": "Backup Project",
+  "Backup project selesai": "Project backup completed",
+  Project: "Project",
+  "Auto-bersihkan arsip lama": "Auto-clean old archives",
+  "Auto-bersihkan": "Auto-clean",
+  "Nonaktif (simpan semua)": "Off (keep all)",
+  "Sisakan 3 backup terakhir": "Keep last 3 backups",
+  "Sisakan 5 backup terakhir": "Keep last 5 backups",
+  "Sisakan 10 backup terakhir": "Keep last 10 backups",
+  "Sisakan 30 backup terakhir": "Keep last 30 backups",
+  "Hapus arsip backup lama": "Delete old backup archives",
+  "dan sisakan": "and keep last",
+  terakhir: "backups",
+  "Arsip lama dibersihkan": "Old archives cleaned",
+  Bersihkan: "Clean up",
+  sisakan: "keep",
+  "Tampilkan 3 terbaru": "Show latest 3",
+  "Lihat semua": "Show all",
+  "Hapus arsip backup ini": "Delete this backup archive",
+  "Hapus arsip backup ini dari disk?": "Delete this backup archive from disk?",
+  "Arsip dihapus": "Archive deleted",
+  "Engine service tujuan harus sama": "Target service engine must match",
+  "Target server & service tujuan": "Target server & service",
+  "Server asal": "Original server",
+  "Jalankan Restore": "Run Restore",
+  "Pindai .env dari Server": "Scan .env from server",
+  "File .env terdeteksi di server:": "Detected .env files on server:",
+  "Tarik & Simpan": "Pull & Save",
 };
 export let language: "id" | "en" = "id";
 export function setLocale(value: "id" | "en") {

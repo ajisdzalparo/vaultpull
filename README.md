@@ -1,8 +1,25 @@
-# VaultPull · preview Windows 0.3.0
+# VaultPull · Windows v0.8.1
 
-Aplikasi lokal untuk backup via SSH dan pengelolaan konfigurasi per service. Gunakan data uji. Build ini belum menjalani restore drill terhadap database nyata.
+Aplikasi desktop lokal untuk backup VPS via SSH (PostgreSQL, MySQL, MariaDB, MongoDB, Docker Volume, Folder), auto-discover service, grouping per project, manajemen `.env` terenkripsi, jadwal otomatis, dan migrasi / restore lintas server.
 
-## Menjalankan
+## Download (Windows x64)
+
+Unduh installer atau versi portable terbaru di halaman **[GitHub Releases](https://github.com/ajisdzalparo/vaultpull/releases/latest)**:
+
+- **Installer (disarankan):** [VaultPull-Setup-0.8.1.exe](https://github.com/ajisdzalparo/vaultpull/releases/download/v0.8.1/VaultPull-Setup-0.8.1.exe)
+- **Portable (tanpa instalasi):** [VaultPull-Portable-0.8.1.exe](https://github.com/ajisdzalparo/vaultpull/releases/download/v0.8.1/VaultPull-Portable-0.8.1.exe)
+
+> **Catatan Windows SmartScreen:** Karena build belum ditandatangani sertifikat code-signing komersial, jika muncul peringatan SmartScreen klik **More info → Run anyway**.
+
+## Fitur Utama
+
+- **Pindai dari Server (`Auto-Discover`):** deteksi otomatis container database, Docker volume, systemd, dan file `.env` dari folder `docker-compose`.
+- **Project Grouping & Batch Backup:** kelompokkan service per project (misal DB + MinIO volume), backup 1 project sekaligus, dan kelola `Env & Secrets` di level project.
+- **Migrasi / Restore Lintas Server:** restore arsip backup `.enc` dari server lama langsung ke server & service tujuan di VPS baru.
+- **Retensi & Auto-Bersihkan:** batasi tampilan riwayat (3 terbaru + *Lihat semua*), hapus arsip satuan, bersihkan manual, atau aktifkan auto-clear (sisakan 3 / 5 / 10 / 30 backup terakhir).
+- **Keamanan Lokal:** enkripsi AES-256-GCM, rotasi passphrase tanpa re-enkripsi arsip, recovery key sekali pakai, dan dukungan opsional Windows Hello.
+
+## Menjalankan dari Source
 
 Di Windows x64 gunakan Node 26 dan npm. Repositori memiliki konfigurasi workspace pnpm. Instalasi yang sudah diuji menggunakan package-lock.json di root.
 

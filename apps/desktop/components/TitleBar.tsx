@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import { Minus, Square, Copy, X } from "lucide-react";
 import { t, language, setLocale } from "../i18n";
 import { Button } from "./base";
+declare const __APP_VERSION__: string;
 export function Title({ label }: { label: string }) {
   const [max, set] = useState(false);
   useEffect(() => {
@@ -17,6 +18,7 @@ export function Title({ label }: { label: string }) {
           <img src="./vaultpull.png" alt="" />
         </span>
         VaultPull
+        <small className="version">v{__APP_VERSION__}</small>
       </div>
       <div className="crumb">{t(label)}</div>
       <Button

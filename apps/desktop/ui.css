@@ -14,10 +14,17 @@
   padding: 0 20px;
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   font-size: 20px;
   font-weight: 600;
   letter-spacing: -0.025em;
+}
+.brand .version {
+  margin-left: auto;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  letter-spacing: 0;
 }
 .mark {
   display: block;
@@ -437,4 +444,126 @@ main,
 aside {
   scrollbar-width: thin;
   scrollbar-color: #343434 #0d0d0d;
+}
+
+.projectGroup {
+  margin-top: 20px;
+  padding: 16px;
+  border: 1px solid #262626;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.015);
+}
+.groupHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.groupHeader h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+.groupHeader h3 span {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #1b1b1b;
+  border: 1px solid #2a2a2a;
+}
+.groupActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.projectGroup > section {
+  margin-top: 10px;
+}
+
+.runsSection {
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #222;
+}
+.runsHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.runsHeader small {
+  color: var(--muted);
+  font-weight: 500;
+}
+.runsActions,
+.runBtns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.restoreBox {
+  margin: 6px 0 12px;
+  padding: 12px;
+  border: 1px solid #2b2b2b;
+  border-radius: 10px;
+  background: #141414;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.restoreBox small {
+  color: var(--muted);
+}
+.restoreConfirm {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.restoreConfirm input {
+  flex: 1;
+  min-width: 200px;
+}
+
+.envDetected {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid #262626;
+  border-radius: 10px;
+  background: #141414;
+}
+.envDetected small {
+  color: var(--muted);
+}
+.envItem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.envItem span {
+  font-size: 11px;
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: #1f2d33;
+  color: var(--accent);
+}
+.envItemActions {
+  display: flex;
+  gap: 6px;
 }
