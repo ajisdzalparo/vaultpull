@@ -1,0 +1,71 @@
+{
+  "name": "vaultpull",
+  "private": true,
+  "version": "0.3.0",
+  "packageManager": "pnpm@11.11.0",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "build": "vite build && node build.mjs",
+    "start": "npm run build && electron .",
+    "test": "tsx --test tests/unit/*.test.ts",
+    "integration": "tsx --test tests/integration/*.test.ts",
+    "check": "tsc --noEmit",
+    "lint": "eslint apps packages tests",
+    "pack": "npm run build && electron-builder --win nsis portable",
+    "test:desktop": "electron tests/desktop.cjs",
+    "uninstaller": "powershell.exe -NoProfile -File scripts/build-uninstaller.ps1"
+  },
+  "dependencies": {
+    "better-sqlite3": "13.2.0",
+    "lucide-react": "^0.560.0",
+    "react": "^19",
+    "react-dom": "^19",
+    "ssh2": "^1.17.0",
+    "zod": "^4"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7",
+    "@types/node": "^24",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "@types/ssh2": "^1",
+    "electron": "45.8.1",
+    "electron-builder": "^26",
+    "esbuild": "^0.27",
+    "eslint": "^9",
+    "prettier": "^3",
+    "tsx": "^4",
+    "typescript": "~5.8.3",
+    "typescript-eslint": "^8",
+    "vite": "^6"
+  },
+  "build": {
+    "appId": "io.vaultpull.desktop",
+    "npmRebuild": false,
+    "nsis": {
+      "deleteAppDataOnUninstall": false,
+      "include": "scripts/shortcuts.nsh"
+    },
+    "portable": {
+      "artifactName": "VaultPull-Portable-${version}.exe"
+    },
+    "productName": "VaultPull",
+    "files": [
+      "dist/*.cjs",
+      "dist/ui/**"
+    ],
+    "extraResources": [
+      {
+        "from": "dist/vaultpull-hello.exe",
+        "to": "vaultpull-hello.exe"
+      }
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "win": {
+      "icon": "apps/desktop/public/vaultpull.png"
+    },
+    "compression": "store"
+  }
+}

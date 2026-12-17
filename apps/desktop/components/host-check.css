@@ -1,0 +1,111 @@
+.hostCheck {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--panel-radius);
+  overflow: auto;
+}
+.hostTitle,
+.endpoint,
+.hostLabel,
+.digest {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.hostTitle {
+  padding: 16px 20px 0 24px;
+  -webkit-app-region: drag;
+  user-select: none;
+}
+.hostTitle > svg {
+  color: var(--accent);
+  width: 24px;
+  height: 24px;
+}
+.hostTitle h1 {
+  font-size: 19px;
+  letter-spacing: -0.02em;
+}
+.hostCheck button {
+  margin: 0;
+  -webkit-app-region: no-drag;
+}
+.hostTitle button,
+.digest button {
+  margin-left: auto;
+  justify-content: center;
+  border: none;
+  background: transparent;
+  color: #bbb;
+  padding: 8px;
+  flex: none;
+}
+.hostTitle button:hover,
+.digest button:hover {
+  color: #fff;
+  background: #292929;
+}
+.hostBody {
+  padding: 12px 24px 20px;
+  flex: 1;
+}
+.endpoint {
+  justify-content: space-between;
+}
+.endpoint strong,
+.endpoint code {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.endpoint strong {
+  font-weight: 600;
+  max-width: 44%;
+}
+.endpoint code {
+  color: #d5d5d5;
+}
+.hostBody p {
+  line-height: 1.5;
+  color: #b7b7b7;
+  margin: 12px 0 16px;
+}
+.hostLabel {
+  font-size: 13px;
+  margin-bottom: 6px;
+  color: #ddd;
+  justify-content: space-between;
+}
+.hostLabel [role="status"] {
+  color: var(--accent);
+}
+.digest {
+  border: 1px solid #343434;
+  background: #090909;
+  border-radius: var(--radius);
+  padding: 4px 8px 4px 12px;
+  gap: 4px;
+}
+.digest code {
+  user-select: all;
+  letter-spacing: 0;
+  font-size: 13px;
+  line-height: 20px;
+}
+.hostCheck footer {
+  margin: 0;
+  padding: 16px 24px;
+  border-top: 1px solid var(--line);
+  background: #141414;
+  gap: 12px;
+}
+.hostCheck footer button {
+  padding: 8px 16px;
+}
+.hostCheck footer :focus-visible {
+  outline: 2px solid #aaa;
+  outline-offset: 2px;
+}

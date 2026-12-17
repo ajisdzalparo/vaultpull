@@ -1,0 +1,44 @@
+.scheduleSummary {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  margin: 12px 0 16px;
+}
+.scheduleSummary svg {
+  margin-top: 4px;
+  color: var(--muted);
+}
+.scheduleSummary small,
+.schedulePreview small {
+  display: block;
+  margin-top: 4px;
+}
+.schedulePreview {
+  border: 1px solid var(--line);
+  padding: 16px;
+  margin: 16px 0;
+  background: #0b0b0b;
+  border-radius: var(--radius);
+}
+.weekdays {
+  display: flex;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+.weekdays button {
+  flex: 1;
+  justify-content: center;
+}
+.weekdays button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.scheduleEditor .row {
+  margin: 8px 0;
+}
+.scheduleEditor .row button {
+  margin: 0;
+}
+.scheduleEditor input[type="time"] {
+  color-scheme: dark;
+}

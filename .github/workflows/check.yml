@@ -1,0 +1,31 @@
+name: VaultPull
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run lint
+      - run: npm test
+      - run: npm run integration
+      - run: npm run build
+      - run: node tests/smoke.mjs
+      - if: startsWith(github.ref, 'refs/tags/v')
+        run: npm run pack -- --publish never
+      - if: startsWith(github.ref, 'refs/tags/v')
+        run: node tests/smoke.mjs release/win-unpacked/VaultPull.exe
+      - if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: VaultPull-windows
+          path: release/*.exe
